@@ -48,6 +48,7 @@ func (coordinator *Coordinator) FaultCheck() error {
 
 		// break if all tasks are completed
 		if coordinator.done() {
+			coordinator.mutex.Unlock()
 			break
 		}
 
@@ -193,25 +194,25 @@ func InitCoordinator(mrSpec *models.MapReduceSpec) (*Coordinator, error) {
 		ServerAddress: constants.CoordinatorAddress,
 	}
 
-	err := coordinator.doLoadInput(mrSpec.Input)
+	err := coordinator.doLoadInput(mrSpec.Input, mrSpec.NMachines)
 	if err != nil {
 		return nil, fmt.Errorf("Failed to load input: %v", err)
 	}
 
-	mapIOParam := models.FileIOParams{
-		FileBaseDir: constants.CoordinatorInDir,
-		FilePattern: constants.MapTaskInputFileNamePrefix,
-		FileFormat:  constants.TextFileExtension,
-	}
-
 	// init map tasks
 	for i := 0; i < mrSpec.NMachines; i++ {
+		mapIOParam := models.FileIOParams{
+			FileBaseDir: constants.CoordinatorInDir,
+			FilePattern: fmt.Sprintf("%s-%d", constants.MapTaskInFileNamePrefix, i),
+			FileFormat:  constants.TextFileExtension,
+		}
+
 		task := models.MapReduceTask{
 			Id:    fmt.Sprintf("%s-%d", constants.MapTaskIdPrefix, i),
 			Type:  models.Map,
 			State: models.Idle,
 			FileInputParams: map[int]models.FileIOParams{
-				1: mapIOParam,
+				0: mapIOParam,
 			},
 			CreatedAtUtc: time.Now().UTC(),
 		}
@@ -256,7 +257,7 @@ func (coordinator *Coordinator) done() bool {
 	return true
 }
 
-func (coordinator *Coordinator) doLoadInput(mrInput *models.MapReduceInput) error {
+func (coordinator *Coordinator) doLoadInput(mrInput *models.MapReduceInput, nMachines int) error {
 	ioParam := models.FileIOParams{
 		FileBaseDir: mrInput.FileBaseDir,
 		FilePattern: mrInput.FilePattern,
@@ -273,7 +274,7 @@ func (coordinator *Coordinator) doLoadInput(mrInput *models.MapReduceInput) erro
 	}
 
 	//split into n partitions
-	partitionedContent := utils.PartitionContent(content, len(coordinator.mTasks))
+	partitionedContent := utils.PartitionContent(content, nMachines)
 	ioParam = models.FileIOParams{
 		FileBaseDir: constants.CoordinatorInDir,
 	}
@@ -398,6 +399,7 @@ func (coordinator *Coordinator) doRemoteFileRead(ioParam *models.FileIOParams) (
 	}
 
 	call := client.Go("Worker.ReadFile", &args, &reply, nil)
+	defer client.Close()
 
 	select {
 	case <-call.Done:
@@ -432,6 +434,8 @@ func (coordinator *Coordinator) doFaultCheck(serverAddress string) error {
 	}
 
 	call := client.Go("Worker.HeartBeat", &args, &reply, nil)
+	defer client.Close()
+
 	select {
 	case <-call.Done:
 		// RPC call completed successfully

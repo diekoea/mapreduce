@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"sort"
 	"strconv"
 	"strings"
 )
@@ -21,16 +22,33 @@ func ToHash(s string) int {
 }
 
 func PartitionContent(content map[string]string, nPartitions int) map[string]string {
-	partitions := make(map[string]string)
+	partitions := make(map[string]string, nPartitions)
 
-	for key, value := range content {
-		partitionKey := ToHash(key) % nPartitions
-		partitionFName := fmt.Sprintf("%s-%d", constants.MapTaskInFileNamePrefix, partitionKey)
-		if _, ok := partitions[partitionFName]; !ok {
-			partitions[partitionFName] = ""
-		}
-		partitions[partitionFName] += fmt.Sprintf("\n%s", value)
+	fNames := make([]string, 0, len(content))
+	for key := range content {
+		fNames = append(fNames, key)
 	}
+	sort.Strings(fNames)
+
+	lines := make([]string, 0)
+	for _, fName := range fNames {
+		lines = append(lines, strings.Split(content[fName], "\n")...)
+	}
+
+	chunkSize := (len(lines) + nPartitions - 1) / nPartitions
+	for i := 0; i < nPartitions; i++ {
+		start := i * chunkSize
+		end := min((i+1)*chunkSize, len(lines))
+
+		chunk := []string{}
+		if start < end {
+			chunk = lines[start:end]
+		}
+
+		partitionFName := fmt.Sprintf("%s-%d", constants.MapTaskInFileNamePrefix, i)
+		partitions[partitionFName] = strings.Join(chunk, "\n")
+	}
+
 	return partitions
 }
 
@@ -123,7 +141,7 @@ func WriteFiles(fileIOParams *models.FileIOParams, content map[string]string) (m
 	}
 
 	for fName, fContent := range content {
-		filePathStr := fmt.Sprintf("%s/%s-%s.%s", sanitizedBaseDir, sanitizedFilePattern, fName, sanitizedFileFormat)
+		filePathStr := fmt.Sprintf("%s/%s.%s", sanitizedBaseDir, fName, sanitizedFileFormat)
 		err := doWriteFile(filePathStr, fContent)
 		if err != nil {
 			errs = append(errs, fmt.Errorf("Failed to write content to file %s: %v", fName, err))
@@ -155,6 +173,10 @@ func doReadFile(path string) (string, error) {
 }
 
 func doWriteFile(path string, content string) error {
+	if err := os.MkdirAll(filepath.Dir(path), os.ModePerm); err != nil {
+		return fmt.Errorf("Error creating directories for path %s: %v", path, err)
+	}
+
 	handle, err := os.Create(path)
 	if err != nil {
 		return fmt.Errorf("Error creating file %s: %v", path, err)

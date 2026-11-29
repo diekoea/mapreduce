@@ -20,6 +20,20 @@ func ToHash(s string) int {
 	return hash
 }
 
+func PartitionContent(content map[string]string, nPartitions int) map[string]string {
+	partitions := make(map[string]string)
+
+	for key, value := range content {
+		partitionKey := ToHash(key) % nPartitions
+		partitionFName := fmt.Sprintf("%s-%d", constants.MapTaskInFileNamePrefix, partitionKey)
+		if _, ok := partitions[partitionFName]; !ok {
+			partitions[partitionFName] = ""
+		}
+		partitions[partitionFName] += fmt.Sprintf("\n%s", value)
+	}
+	return partitions
+}
+
 func ReadFiles(fileIOParams *models.FileIOParams) (map[string]string, error) {
 	result := make(map[string]string)
 	errs := make([]error, 0)
@@ -108,14 +122,14 @@ func WriteFiles(fileIOParams *models.FileIOParams, content map[string]string) (m
 		sanitizedFileFormat = constants.TextFileExtension
 	}
 
-	for fileName, fileContent := range content {
-		filePathStr := fmt.Sprintf("%s/%s-%s.%s", sanitizedBaseDir, sanitizedFilePattern, fileName, sanitizedFileFormat)
-		err := doWriteFile(filePathStr, fileContent)
+	for fName, fContent := range content {
+		filePathStr := fmt.Sprintf("%s/%s-%s.%s", sanitizedBaseDir, sanitizedFilePattern, fName, sanitizedFileFormat)
+		err := doWriteFile(filePathStr, fContent)
 		if err != nil {
-			errs = append(errs, fmt.Errorf("Failed to write content to file %s: %v", fileName, err))
+			errs = append(errs, fmt.Errorf("Failed to write content to file %s: %v", fName, err))
 			continue
 		}
-		status[fileName] = true
+		status[fName] = true
 	}
 
 	if len(errs) > 0 {

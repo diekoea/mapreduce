@@ -12,7 +12,17 @@ const ReduceTaskIdPrefix = "reduce"
 
 const MapTaskOutputPartitionFolderPrefix = "partition-"
 
-const CoordinatorOutDir = "out/mapreduce"
+const CoordinatorInDir = "coordinator/in/mapreduce"
+
+const CoordinatorOutDir = "coordinator/out/mapreduce"
+
+const MapTaskInFileNamePrefix = "map-in"
+
+const MapTaskOutputFileNamePrefix = "map-out"
+
+const ReduceTaskOutputFileNamePrefix = "reduce-out"
+
+const MapReduceOutFileNamePrefix = "mapreduce-out"
 
 const HyphenSeparator = "-"
 
@@ -28,7 +38,13 @@ const CaptureAll = "*"
 
 const TextFileExtension = "txt"
 
-const FaultCheckInterval = time.Second
+const FaultCheckInterval = OneSecond
+
+const HeartBeatTimeout = FiveSeconds
+
+const FileIOTimeout = TenSeconds
+
+const OneSecond = 1 * time.Second
 
 const FiveSeconds = 5 * time.Second
 

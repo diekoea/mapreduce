@@ -45,21 +45,21 @@ func (coordinator *Coordinator) ServeRpc() {
 func (coordinator *Coordinator) FaultCheck() error {
 	for true {
 		coordinator.mutex.Lock()
-		defer coordinator.mutex.Unlock()
 
 		// break if all tasks are completed
 		if coordinator.done() {
 			break
 		}
 
-		workerAddresses := make(map[string]bool)
+		// track unique workers
+		workerAddresses := make(map[string]struct{})
 
 		for _, task := range coordinator.mTasks {
-			workerAddresses[task.WorkerAddress] = false
+			workerAddresses[task.WorkerAddress] = struct{}{}
 		}
 
 		for _, task := range coordinator.rTasks {
-			workerAddresses[task.WorkerAddress] = false
+			workerAddresses[task.WorkerAddress] = struct{}{}
 		}
 
 		for workerAddress := range workerAddresses {
@@ -78,17 +78,21 @@ func (coordinator *Coordinator) FaultCheck() error {
 					}
 				}
 
-				// mark reduce tasks assigned to that worker as idle and remove the file input params
+				// 1) retry only pending reduce tasks
+				// 2) cleanup file input params for pending reduce tasks that
+				//  depend on results from the failed worker
 				for _, task := range coordinator.rTasks {
 					if task.State.IsPending() {
-						for idx, fileIOParams := range task.FileInputParams {
+						for key, fileIOParams := range task.FileInputParams {
 							if strings.EqualFold(fileIOParams.ServerAddress, workerAddress) {
-								delete(task.FileInputParams, idx)
+								delete(task.FileInputParams, key)
 							}
 						}
 
-						task.State = models.Idle
-						task.WorkerAddress = ""
+						if strings.EqualFold(task.WorkerAddress, workerAddress) {
+							task.State = models.Idle
+							task.WorkerAddress = ""
+						}
 					}
 				}
 			} else {
@@ -96,6 +100,7 @@ func (coordinator *Coordinator) FaultCheck() error {
 			}
 		}
 
+		coordinator.mutex.Unlock()
 		time.Sleep(constants.FaultCheckInterval)
 	}
 
@@ -183,17 +188,31 @@ func (coordinator *Coordinator) CompleteTask(args *rpc.TaskCompletionRequestArgs
 	return nil
 }
 
-func InitCoordinator(mrSpec *models.MapReduceSpec) *Coordinator {
+func InitCoordinator(mrSpec *models.MapReduceSpec) (*Coordinator, error) {
 	coordinator := Coordinator{
 		ServerAddress: constants.CoordinatorAddress,
+	}
+
+	err := coordinator.doLoadInput(mrSpec.Input)
+	if err != nil {
+		return nil, fmt.Errorf("Failed to load input: %v", err)
+	}
+
+	mapIOParam := models.FileIOParams{
+		FileBaseDir: constants.CoordinatorInDir,
+		FilePattern: constants.MapTaskInputFileNamePrefix,
+		FileFormat:  constants.TextFileExtension,
 	}
 
 	// init map tasks
 	for i := 0; i < mrSpec.NMachines; i++ {
 		task := models.MapReduceTask{
-			Id:           fmt.Sprintf("%s-%d", constants.MapTaskIdPrefix, i),
-			Type:         models.Map,
-			State:        models.Idle,
+			Id:    fmt.Sprintf("%s-%d", constants.MapTaskIdPrefix, i),
+			Type:  models.Map,
+			State: models.Idle,
+			FileInputParams: map[int]models.FileIOParams{
+				1: mapIOParam,
+			},
 			CreatedAtUtc: time.Now().UTC(),
 		}
 		coordinator.mTasks = append(coordinator.mTasks, &task)
@@ -202,10 +221,11 @@ func InitCoordinator(mrSpec *models.MapReduceSpec) *Coordinator {
 	// init reduce tasks
 	for i := 0; i < mrSpec.NMachines; i++ {
 		task := models.MapReduceTask{
-			Id:           fmt.Sprintf("%s-%d", constants.ReduceTaskIdPrefix, i),
-			Type:         models.Reduce,
-			State:        models.Idle,
-			CreatedAtUtc: time.Now().UTC(),
+			Id:              fmt.Sprintf("%s-%d", constants.ReduceTaskIdPrefix, i),
+			Type:            models.Reduce,
+			State:           models.Idle,
+			FileInputParams: make(map[int]models.FileIOParams),
+			CreatedAtUtc:    time.Now().UTC(),
 		}
 		coordinator.rTasks = append(coordinator.rTasks, &task)
 	}
@@ -216,7 +236,7 @@ func InitCoordinator(mrSpec *models.MapReduceSpec) *Coordinator {
 	// fault check  and dispatch tasks if any worker is unhealthy
 	go coordinator.FaultCheck()
 
-	return &coordinator
+	return &coordinator, nil
 }
 
 func (coordinator *Coordinator) done() bool {
@@ -234,6 +254,36 @@ func (coordinator *Coordinator) done() bool {
 	}
 
 	return true
+}
+
+func (coordinator *Coordinator) doLoadInput(mrInput *models.MapReduceInput) error {
+	ioParam := models.FileIOParams{
+		FileBaseDir: mrInput.FileBaseDir,
+		FilePattern: mrInput.FilePattern,
+		FileFormat:  mrInput.FileFormat,
+	}
+
+	content, err := utils.ReadFiles(&ioParam)
+	if err != nil {
+		return fmt.Errorf("Failed to read input files: %v", err)
+	}
+
+	if len(content) == 0 {
+		return fmt.Errorf("No input files found for pattern %s in base dir %s", ioParam.FilePattern, ioParam.FileBaseDir)
+	}
+
+	//split into n partitions
+	partitionedContent := utils.PartitionContent(content, len(coordinator.mTasks))
+	ioParam = models.FileIOParams{
+		FileBaseDir: constants.CoordinatorInDir,
+	}
+
+	_, err = utils.WriteFiles(&ioParam, partitionedContent)
+	if err != nil {
+		return fmt.Errorf("Failed to write partitioned input files: %v", err)
+	}
+
+	return nil
 }
 
 func (coordinator *Coordinator) doDispatchTask(clientAddress string, utcNow time.Time) (*models.MapReduceTask, error) {
@@ -304,9 +354,19 @@ func (coordinator *Coordinator) doCompleteTask(
 		}
 
 		ioParam := models.FileIOParams{
-			FileBaseDir: constants.CoordinatorOutDir,
+			ServerAddress: constants.CoordinatorAddress,
+			FileBaseDir:   constants.CoordinatorOutDir,
 		}
-		_, err = utils.WriteFiles(&ioParam, content)
+
+		// rename files to final output file names and write to disk
+		renamedContent := make(map[string]string)
+		for fName, fContent := range content {
+			renamedfName := strings.ReplaceAll(fName, constants.ReduceTaskOutputFileNamePrefix, constants.MapReduceOutFileNamePrefix)
+			renamedContent[renamedfName] = fContent
+		}
+		content = nil
+
+		_, err = utils.WriteFiles(&ioParam, renamedContent)
 
 		if err != nil {
 			return nil, fmt.Errorf("Failed to write output file for task %s: %v", taskId, err)
@@ -337,14 +397,19 @@ func (coordinator *Coordinator) doRemoteFileRead(ioParam *models.FileIOParams) (
 		ServerAddress: ioParam.ServerAddress,
 	}
 
-	err = client.Call("Worker.ReadFile", &args, &reply)
-	defer client.Close()
+	call := client.Go("Worker.ReadFile", &args, &reply, nil)
 
-	if err != nil {
-		return nil, fmt.Errorf("Failed to read remote file(s) %s: %v", ioParam.ToString(), err)
+	select {
+	case <-call.Done:
+		// RPC call completed successfully
+		if call.Error != nil {
+			return nil, fmt.Errorf("Failed to read remote file(s) %s: %v", ioParam.ToString(), call.Error)
+		}
+		return reply.Content, nil
+	case <-time.After(constants.FileIOTimeout):
+		// Timeout occurred
+		return nil, fmt.Errorf("Timeout waiting for file read response from worker %s", ioParam.ServerAddress)
 	}
-
-	return reply.Content, nil
 }
 
 func (coordinator *Coordinator) doFaultCheck(serverAddress string) error {
@@ -366,12 +431,13 @@ func (coordinator *Coordinator) doFaultCheck(serverAddress string) error {
 		ServerAddress: serverAddress,
 	}
 
-	err = client.Call("Worker.HeartBeat", &args, &reply)
-	defer client.Close()
-
-	if err != nil {
-		return fmt.Errorf("Failed to read remote file(s) %s: %v", args, err)
+	call := client.Go("Worker.HeartBeat", &args, &reply, nil)
+	select {
+	case <-call.Done:
+		// RPC call completed successfully
+		return call.Error
+	case <-time.After(constants.HeartBeatTimeout):
+		// Timeout occurred
+		return fmt.Errorf("Timeout waiting for heartbeat response from worker %s", serverAddress)
 	}
-
-	return nil
 }

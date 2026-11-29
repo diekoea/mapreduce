@@ -345,12 +345,19 @@ func (coordinator *Coordinator) doCompleteTask(
 
 				coordinator.rTasks[reduceTaskIdx].FileInputParams[mapTaskIdx] = fileIOParams
 			}
+		} else {
+			completedTask.State = models.Idle
+			completedTask.WorkerAddress = ""
 		}
 
 		return completedTask, nil
 	case models.Reduce:
 		for _, task := range coordinator.rTasks {
 			if strings.EqualFold(task.Id, taskId) {
+				if !strings.EqualFold(task.WorkerAddress, workerAddress) {
+					return nil, fmt.Errorf("Worker %s is not assigned to task %s", workerAddress, taskId)
+				}
+
 				task.State = status
 				completedTask = task
 				break
@@ -361,28 +368,33 @@ func (coordinator *Coordinator) doCompleteTask(
 			return nil, fmt.Errorf("Task with id %s not found", taskId)
 		}
 
-		content, err := coordinator.doRemoteFileRead(&outFilesRequestParams[0])
-		if err != nil {
-			return nil, fmt.Errorf("Failed to read output file for task %s: %v", taskId, err)
-		}
+		if completedTask.State == models.Completed {
+			content, err := coordinator.doRemoteFileRead(&outFilesRequestParams[0])
+			if err != nil {
+					return nil, fmt.Errorf("Failed to read output file for task %s: %v", taskId, err)
+			}
 
-		ioParam := models.FileIOParams{
-			ServerAddress: constants.CoordinatorAddress,
-			FileBaseDir:   constants.CoordinatorOutDir,
-		}
+			ioParam := models.FileIOParams{
+				ServerAddress: constants.CoordinatorAddress,
+				FileBaseDir:   constants.CoordinatorOutDir,
+			}
 
-		// rename files to final output file names and write to disk
-		renamedContent := make(map[string]string)
-		for fName, fContent := range content {
-			renamedfName := strings.ReplaceAll(fName, constants.ReduceTaskOutputFileNamePrefix, constants.MapReduceOutFileNamePrefix)
-			renamedContent[renamedfName] = fContent
-		}
-		content = nil
+			// rename files to final output file names and write to disk
+			renamedContent := make(map[string]string)
+			for fName, fContent := range content {
+				renamedfName := strings.ReplaceAll(fName, constants.ReduceTaskOutputFileNamePrefix, constants.MapReduceOutFileNamePrefix)
+				renamedContent[renamedfName] = fContent
+			}
+			content = nil
 
-		_, err = utils.WriteFiles(&ioParam, renamedContent)
+			_, err = utils.WriteFiles(&ioParam, renamedContent)
 
-		if err != nil {
-			return nil, fmt.Errorf("Failed to write output file for task %s: %v", taskId, err)
+			if err != nil {
+				return nil, fmt.Errorf("Failed to write output file for task %s: %v", taskId, err)
+			}
+		} else {
+			completedTask.State = models.Idle
+			completedTask.WorkerAddress = ""
 		}
 
 		return completedTask, nil

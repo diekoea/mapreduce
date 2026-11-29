@@ -169,6 +169,7 @@ func (coordinator *Coordinator) CompleteTask(args *rpc.TaskCompletionRequestArgs
 	defer coordinator.mutex.Unlock()
 
 	completedTask, err := coordinator.doCompleteTask(
+		args.ClientAddress,
 		args.TaskId,
 		args.Type,
 		args.Status,
@@ -306,6 +307,7 @@ func (coordinator *Coordinator) doDispatchTask(clientAddress string, utcNow time
 }
 
 func (coordinator *Coordinator) doCompleteTask(
+	workerAddress string,
 	taskId string,
 	_type models.Type,
 	status models.State,
@@ -315,6 +317,10 @@ func (coordinator *Coordinator) doCompleteTask(
 	case models.Map:
 		for _, task := range coordinator.mTasks {
 			if strings.EqualFold(task.Id, taskId) {
+				if !strings.EqualFold(task.WorkerAddress, workerAddress) {
+					return nil, fmt.Errorf("Worker %s is not assigned to task %s", workerAddress, taskId)
+				}
+
 				task.State = status
 				completedTask = task
 				break

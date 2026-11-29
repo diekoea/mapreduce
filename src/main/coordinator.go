@@ -2,7 +2,6 @@ package mapreduce
 
 import (
 	"fmt"
-	"io"
 	"mapreduce/common/constants"
 	"mapreduce/common/models"
 	"mapreduce/common/rpc"
@@ -11,7 +10,6 @@ import (
 	"net/http"
 	netrpc "net/rpc"
 	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -20,7 +18,6 @@ import (
 type Coordinator struct {
 	mutex         sync.Mutex
 	ServerAddress string
-	splits        []string
 	mTasks        []*models.MapReduceTask
 	rTasks        []*models.MapReduceTask
 }
@@ -34,7 +31,7 @@ func (coordinator *Coordinator) Done() bool {
 
 func (coordinator *Coordinator) ServeRpc() {
 	netrpc.Register(coordinator)
-	socketName := fmt.Sprintf("%s.sock", utils.ToHash(coordinator.ServerAddress))
+	socketName := fmt.Sprintf("%d.sock", utils.ToHash(coordinator.ServerAddress))
 	os.Remove(socketName)
 	listener, err := net.Listen("unix", socketName)
 	if err != nil {
@@ -42,67 +39,67 @@ func (coordinator *Coordinator) ServeRpc() {
 		return
 	}
 
-	// start rpc server to listen for worker requests
-	// init sock with derivable port
 	go http.Serve(listener, nil)
 }
 
-func (coordinator *Coordinator) InitChunks(mrSpec *models.MapReduceSpec) {
-	sep := byte('\n')
-	baseDir := "tmp/coordinator/splits"
-	var content []byte
+func (coordinator *Coordinator) FaultCheck() error {
+	for true {
+		coordinator.mutex.Lock()
+		defer coordinator.mutex.Unlock()
 
-	files, _ := filepath.Glob(
-		filepath.Join(
-			mrSpec.Input.FileBaseDir,
-			mrSpec.Input.FilePattern,
-		),
-	)
-
-	for _, file := range files {
-		f, err := os.Open(file)
-
-		if err != nil {
-			fmt.Printf("Error opening file %s: %v\n", file, err)
+		// break if all tasks are completed
+		if coordinator.done() {
+			break
 		}
 
-		f_content, err := io.ReadAll(f)
-		if err != nil {
-			fmt.Printf("Error reading file %s: %v\n", file, err)
-			continue
+		workerAddresses := make(map[string]bool)
+
+		for _, task := range coordinator.mTasks {
+			workerAddresses[task.WorkerAddress] = false
 		}
-		f.Close()
-		content = append(content, f_content...)
+
+		for _, task := range coordinator.rTasks {
+			workerAddresses[task.WorkerAddress] = false
+		}
+
+		for workerAddress := range workerAddresses {
+			if len(workerAddress) == 0 {
+				continue
+			}
+
+			err := coordinator.doFaultCheck(workerAddress)
+			if err != nil {
+				fmt.Printf("Worker %s is unhealthy: %v\n", workerAddress, err)
+				// mark map tasks assigned to that worker as idle
+				for _, task := range coordinator.mTasks {
+					if strings.EqualFold(task.WorkerAddress, workerAddress) {
+						task.State = models.Idle
+						task.WorkerAddress = ""
+					}
+				}
+
+				// mark reduce tasks assigned to that worker as idle and remove the file input params
+				for _, task := range coordinator.rTasks {
+					if task.State.IsPending() {
+						for idx, fileIOParams := range task.FileInputParams {
+							if strings.EqualFold(fileIOParams.ServerAddress, workerAddress) {
+								delete(task.FileInputParams, idx)
+							}
+						}
+
+						task.State = models.Idle
+						task.WorkerAddress = ""
+					}
+				}
+			} else {
+				fmt.Printf("Worker %s is healthy\n", workerAddress)
+			}
+		}
+
+		time.Sleep(constants.FaultCheckInterval)
 	}
 
-	chunkSize := len(content) / mrSpec.NMachines
-	start, end := 0, chunkSize-1
-
-	for chunkIdx := 0; chunkIdx < mrSpec.NMachines; chunkIdx++ {
-
-		if chunkIdx == mrSpec.NMachines-1 {
-			end = len(content) - 1
-		}
-
-		for content[end] != sep && end < len(content)-1 {
-			end++
-		}
-
-		chunk := content[start : end+1]
-		chunk_fName := filepath.Join(baseDir, fmt.Sprintf("split-%d", chunkIdx+1))
-		fmt.Printf("Creating split file %s\n with size %d", chunk_fName, len(chunk))
-		file, err := os.Create(chunk_fName)
-
-		if err != nil {
-			fmt.Printf("Error creating split file %s: %v\n", chunk_fName, err)
-		}
-		file.Write(chunk)
-		file.Close()
-		coordinator.splits = append(coordinator.splits, chunk_fName)
-
-		start = end + 1
-		end = start + chunkSize - 1
-	}
+	return nil
 }
 
 // RPC method to handle file read requests from workers
@@ -111,9 +108,9 @@ func (coordinator *Coordinator) ReadFile(args *rpc.FileIORequestArgs, reply *rpc
 		return fmt.Errorf("Invalid address %s in file IO request", args.ServerAddress)
 	}
 
-	content, err := utils.ReadFile(args.FilePath)
+	content, err := utils.ReadFiles(&args.FileIOParams)
 	if err != nil {
-		return fmt.Errorf("Error reading file %s: %v", args.FilePath, err)
+		return fmt.Errorf("Error reading file %s: %v", args.FileIOParams, err)
 	}
 
 	reply.ServerAddress = coordinator.ServerAddress
@@ -164,7 +161,11 @@ func (coordinator *Coordinator) CompleteTask(args *rpc.TaskCompletionRequestArgs
 	coordinator.mutex.Lock()
 	defer coordinator.mutex.Unlock()
 
-	completedTask, err := coordinator.doCompleteTask(args.TaskId, args.Type, args.Status, args.OutputFilePath)
+	completedTask, err := coordinator.doCompleteTask(
+		args.TaskId,
+		args.Type,
+		args.Status,
+		args.OutFilesRequestParams)
 	if err != nil {
 		return fmt.Errorf("Error completing task: %v", err)
 	}
@@ -186,9 +187,6 @@ func InitCoordinator(mrSpec *models.MapReduceSpec) *Coordinator {
 	coordinator := Coordinator{
 		ServerAddress: constants.CoordinatorAddress,
 	}
-
-	// read files and split into chunks for map tasks
-	coordinator.InitChunks(mrSpec)
 
 	// init map tasks
 	for i := 0; i < mrSpec.NMachines; i++ {
@@ -215,9 +213,8 @@ func InitCoordinator(mrSpec *models.MapReduceSpec) *Coordinator {
 	// start rpc server
 	go coordinator.ServeRpc()
 
-	// start a goroutine to check for task timeouts and reassign tasks
-
-	// check health of workers and mark them as unhealthy if they fail too many tasks
+	// fault check  and dispatch tasks if any worker is unhealthy
+	go coordinator.FaultCheck()
 
 	return &coordinator
 }
@@ -241,14 +238,14 @@ func (coordinator *Coordinator) done() bool {
 
 func (coordinator *Coordinator) doDispatchTask(clientAddress string, utcNow time.Time) (*models.MapReduceTask, error) {
 	for _, task := range coordinator.mTasks {
-		if task.TryDispatch(clientAddress, utcNow) {
+		if task.TryDispatch(clientAddress, utcNow, len(coordinator.mTasks)) {
 			return task, nil
 		}
 	}
 
 	// dispatch reduce tasks only if all map tasks are completed
 	for _, task := range coordinator.rTasks {
-		if task.TryDispatch(clientAddress, utcNow) {
+		if task.TryDispatch(clientAddress, utcNow, len(coordinator.mTasks)) {
 			return task, nil
 		}
 	}
@@ -260,7 +257,7 @@ func (coordinator *Coordinator) doCompleteTask(
 	taskId string,
 	_type models.Type,
 	status models.State,
-	outputFilesRequestParams []models.FileIOParams) (*models.MapReduceTask, error) {
+	outFilesRequestParams []models.FileIOParams) (*models.MapReduceTask, error) {
 	var completedTask *models.MapReduceTask = nil
 	switch _type {
 	case models.Map:
@@ -277,15 +274,13 @@ func (coordinator *Coordinator) doCompleteTask(
 		}
 
 		if completedTask.State == models.Completed {
-			// distrbute each output file to a reduce task based on the partition key
-			for _, fileIOParams := range outputFilesRequestParams {
+			for _, fileIOParams := range outFilesRequestParams {
 				partitionKey, err := utils.GetPartitionKey(fileIOParams.FileBaseDir)
 				if err != nil {
 					return nil, fmt.Errorf("Failed to resolve partition key for out file params %s \n Task %s \n %v", fileIOParams.ToString(), taskId, err)
 				}
 				reduceTaskIdx := partitionKey % len(coordinator.rTasks)
-				// need to replace param for partition if it exists
-				coordinator.rTasks[reduceTaskIdx].FileInputParams = append(coordinator.rTasks[reduceTaskIdx].FileInputParams, fileIOParams)
+				coordinator.rTasks[reduceTaskIdx].FileInputParams[partitionKey] = fileIOParams
 			}
 		}
 
@@ -303,7 +298,19 @@ func (coordinator *Coordinator) doCompleteTask(
 			return nil, fmt.Errorf("Task with id %s not found", taskId)
 		}
 
-		// read and write to coordinator out path for task
+		content, err := coordinator.doRemoteFileRead(&outFilesRequestParams[0])
+		if err != nil {
+			return nil, fmt.Errorf("Failed to read output file for task %s: %v", taskId, err)
+		}
+
+		ioParam := models.FileIOParams{
+			FileBaseDir: constants.CoordinatorOutDir,
+		}
+		_, err = utils.WriteFiles(&ioParam, content)
+
+		if err != nil {
+			return nil, fmt.Errorf("Failed to write output file for task %s: %v", taskId, err)
+		}
 
 		return completedTask, nil
 	default:
@@ -311,13 +318,60 @@ func (coordinator *Coordinator) doCompleteTask(
 	}
 }
 
-// holds info on the tasks and what phase of execution
-// holds info on task status, when dispatched
-// holds info on worker state..
-// should track if a worker in unhealthy and not dispatch to it
+func (coordinator *Coordinator) doRemoteFileRead(ioParam *models.FileIOParams) (map[string]string, error) {
+	socketName := fmt.Sprintf("%d.sock", utils.ToHash(ioParam.ServerAddress))
+	client, err := netrpc.DialHTTP("unix", socketName)
 
-// To-do
-// fix issue with read files (one failure crashes the entire read)
-// prevent duplication of partiton file params in each reduce task
-// update try dispath (reduce should only dispatch if there are n paritions file input) (safe guard)
-// add write file util
+	if err != nil {
+		return nil, fmt.Errorf("Failed to dial remote server %s: %v", socketName, err)
+	}
+
+	args := rpc.FileIORequestArgs{
+		ClientAddress: coordinator.ServerAddress,
+		ServerAddress: ioParam.ServerAddress,
+		FileIOParams:  *ioParam,
+	}
+
+	reply := rpc.FileIOResponse{
+		ClientAddress: coordinator.ServerAddress,
+		ServerAddress: ioParam.ServerAddress,
+	}
+
+	err = client.Call("Worker.ReadFile", &args, &reply)
+	defer client.Close()
+
+	if err != nil {
+		return nil, fmt.Errorf("Failed to read remote file(s) %s: %v", ioParam.ToString(), err)
+	}
+
+	return reply.Content, nil
+}
+
+func (coordinator *Coordinator) doFaultCheck(serverAddress string) error {
+	socketName := fmt.Sprintf("%d.sock", utils.ToHash(serverAddress))
+	client, err := netrpc.DialHTTP("unix", socketName)
+
+	if err != nil {
+		return fmt.Errorf("Failed to dial remote server %s: %v", socketName, err)
+	}
+
+	args := rpc.HeartBeatRequestArgs{
+		ClientAddress:  coordinator.ServerAddress,
+		ServerAddress:  serverAddress,
+		RequestedAtUtc: time.Now().UTC(),
+	}
+
+	reply := rpc.HeartBeatResponse{
+		ClientAddress: coordinator.ServerAddress,
+		ServerAddress: serverAddress,
+	}
+
+	err = client.Call("Worker.HeartBeat", &args, &reply)
+	defer client.Close()
+
+	if err != nil {
+		return fmt.Errorf("Failed to read remote file(s) %s: %v", args, err)
+	}
+
+	return nil
+}

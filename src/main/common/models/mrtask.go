@@ -9,16 +9,20 @@ type MapReduceTask struct {
 	Id              string
 	Type            Type
 	State           State
-	FileInputParams []FileIOParams
+	FileInputParams map[int]FileIOParams
 	WorkerAddress   string
 	CreatedAtUtc    time.Time
 	DispatchedAtUtc time.Time
 }
 
-func (t *MapReduceTask) TryDispatch(workerAddress string, utcNow time.Time) bool {
+func (t *MapReduceTask) TryDispatch(workerAddress string, utcNow time.Time, nMap int) bool {
 
 	var canDispatch = t.State == Idle ||
 		(t.State == InProgress && utcNow.Sub(t.DispatchedAtUtc) > constants.TaskCompletionTimeout)
+
+	if t.Type == Reduce && len(t.FileInputParams) < nMap {
+		canDispatch = false
+	}
 
 	if canDispatch {
 		t.State = InProgress
@@ -30,13 +34,13 @@ func (t *MapReduceTask) TryDispatch(workerAddress string, utcNow time.Time) bool
 }
 
 func (c *MapReduceTask) Clone() *MapReduceTask {
-	return  &MapReduceTask{
-		Id: c.Id,
-		Type: c.Type,
-		State: c.State,
+	return &MapReduceTask{
+		Id:              c.Id,
+		Type:            c.Type,
+		State:           c.State,
 		FileInputParams: c.FileInputParams,
-		WorkerAddress: c.WorkerAddress,
-		CreatedAtUtc: c.CreatedAtUtc,
+		WorkerAddress:   c.WorkerAddress,
+		CreatedAtUtc:    c.CreatedAtUtc,
 		DispatchedAtUtc: c.DispatchedAtUtc,
 	}
 }

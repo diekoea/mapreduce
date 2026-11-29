@@ -37,7 +37,6 @@ func (w *Worker) StartTaskHandler() {
 	}
 }
 
-
 func (w *Worker) ServeRpc() {
 	// init sock with derivable port
 }

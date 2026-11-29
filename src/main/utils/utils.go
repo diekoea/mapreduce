@@ -22,6 +22,7 @@ func ToHash(s string) int {
 
 func ReadFiles(fileIOParams *models.FileIOParams) (map[string]string, error) {
 	result := make(map[string]string)
+	errs := make([]error, 0)
 
 	sanitizedBaseDir := strings.ReplaceAll(
 		strings.ToLower(strings.TrimSpace(fileIOParams.FileBaseDir)),
@@ -61,13 +62,67 @@ func ReadFiles(fileIOParams *models.FileIOParams) (map[string]string, error) {
 	for _, match := range matches {
 		content, err := doReadFile(match)
 		if err != nil {
-			return result, fmt.Errorf("Failed to read content for file %s: %v", match, err)
+			errs = append(errs, fmt.Errorf("Failed to read content for file %s: %v", match, err))
+			continue
 		}
 
 		result[match] = content
 	}
 
+	if len(errs) > 0 {
+		return result, fmt.Errorf("Errors occurred while reading files: %v", errs)
+	}
+
 	return result, nil
+}
+
+func WriteFiles(fileIOParams *models.FileIOParams, content map[string]string) (map[string]bool, error) {
+	errs := make([]error, 0)
+	status := make(map[string]bool)
+
+	sanitizedBaseDir := strings.ReplaceAll(
+		strings.ToLower(strings.TrimSpace(fileIOParams.FileBaseDir)),
+		constants.BackwardSlashSeparator,
+		constants.ForwardSlashSeparator)
+
+	trailingChar := string(sanitizedBaseDir[len(sanitizedBaseDir)-1])
+	if slices.Contains(constants.PathSeparators, trailingChar) {
+		sanitizedBaseDir = sanitizedBaseDir[:len(sanitizedBaseDir)-1]
+	}
+
+	if len(sanitizedBaseDir) == 0 {
+		return status, fmt.Errorf("Invalid Base Dir %s", fileIOParams.FileBaseDir)
+	}
+
+	sanitizedFilePattern := strings.ReplaceAll(
+		strings.ToLower(strings.TrimSpace(fileIOParams.FilePattern)),
+		constants.BackwardSlashSeparator,
+		constants.ForwardSlashSeparator)
+
+	if len(sanitizedFilePattern) == 0 {
+		sanitizedFilePattern = ""
+	}
+
+	sanitizedFileFormat := strings.ToLower(strings.TrimSpace(fileIOParams.FileFormat))
+	if len(sanitizedFileFormat) == 0 {
+		sanitizedFileFormat = constants.TextFileExtension
+	}
+
+	for fileName, fileContent := range content {
+		filePathStr := fmt.Sprintf("%s/%s-%s.%s", sanitizedBaseDir, sanitizedFilePattern, fileName, sanitizedFileFormat)
+		err := doWriteFile(filePathStr, fileContent)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("Failed to write content to file %s: %v", fileName, err))
+			continue
+		}
+		status[fileName] = true
+	}
+
+	if len(errs) > 0 {
+		return status, fmt.Errorf("Errors occurred while writing files: %v", errs)
+	}
+
+	return status, nil
 }
 
 func doReadFile(path string) (string, error) {
@@ -83,6 +138,21 @@ func doReadFile(path string) (string, error) {
 	handle.Close()
 
 	return string(bytes), nil
+}
+
+func doWriteFile(path string, content string) error {
+	handle, err := os.Create(path)
+	if err != nil {
+		return fmt.Errorf("Error creating file %s: %v", path, err)
+	}
+
+	_, err = handle.Write([]byte(content))
+	if err != nil {
+		return fmt.Errorf("Error writing to file %s: %v", path, err)
+	}
+	handle.Close()
+
+	return nil
 }
 
 // out/map/<task>/partitions/partiton-<partition_key> -> partition_key

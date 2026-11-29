@@ -10,6 +10,7 @@ import (
 	"net/http"
 	netrpc "net/rpc"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -331,7 +332,12 @@ func (coordinator *Coordinator) doCompleteTask(
 					return nil, fmt.Errorf("Failed to resolve partition key for out file params %s \n Task %s \n %v", fileIOParams.ToString(), taskId, err)
 				}
 				reduceTaskIdx := partitionKey % len(coordinator.rTasks)
-				coordinator.rTasks[reduceTaskIdx].FileInputParams[partitionKey] = fileIOParams
+				mapTaskIdx, err := strconv.Atoi(strings.TrimPrefix(taskId, constants.MapTaskIdPrefix+constants.HyphenSeparator))
+				if err != nil {
+					return nil, fmt.Errorf("Failed to parse map task id %s: %v", taskId, err)
+				}
+
+				coordinator.rTasks[reduceTaskIdx].FileInputParams[mapTaskIdx] = fileIOParams
 			}
 		}
 

@@ -110,20 +110,26 @@ func (worker *Worker) HeartBeat(args *rpc.HeartBeatRequestArgs, reply *rpc.Heart
 
 func Start(id int,
 	mapf func(string, string) []models.KeyValue,
-	reducef func(string, []string) string) error {
+	reducef func(string, []string) string) <-chan error {
 	worker := Worker{
 		ServerAddress: fmt.Sprintf("%s-%d", constants.WorkerAddressPrefix, id),
 		mapf:          mapf,
 		reducef:       reducef,
 	}
 
+	// single buffer
+	done := make(chan error, 1)
 	err := worker.ServeRpc()
 	if err != nil {
-		return fmt.Errorf("%s: Failed to start RPC listener: %v", worker.ServerAddress, err)
+		done <- fmt.Errorf("%s: Failed to start RPC listener: %v", worker.ServerAddress, err)
+		return done
 	}
 
-	go worker.RequestTask()
-	return nil
+	go func() {
+		done <- worker.RequestTask()
+	}()
+
+	return done
 }
 
 func (worker *Worker) doRequestTask() (task *models.MapReduceTask, jobStatus models.State, err error) {

@@ -243,7 +243,10 @@ func InitCoordinator(mrSpec *models.MapReduceSpec) (*Coordinator, error) {
 	}
 
 	// start rpc server
-	go coordinator.ServeRpc()
+	err = coordinator.ServeRpc()
+	if err != nil {
+		fmt.Errorf("%s: Failed to start RPC listener: %v", coordinator.ServerAddress, err)
+	}
 
 	// fault check  and dispatch tasks if any worker is unhealthy
 	go coordinator.FaultCheck()

@@ -113,13 +113,17 @@ func Start(id int,
 		reducef:       reducef,
 	}
 
-	go worker.ServeRpc()
+	err := worker.ServeRpc()
+	if err != nil {
+		fmt.Errorf("%s: Failed to start RPC listener: %v", worker.ServerAddress, err)
+	}
+
 	go worker.RequestTask()
 	return nil
 }
 
 func (worker *Worker) doRequestTask() (task *models.MapReduceTask, jobStatus models.State, err error) {
-	socketName := fmt.Sprintf("%d.sock", utils.ToHash(worker.ServerAddress))
+	socketName := fmt.Sprintf("%d.sock", utils.ToHash(constants.CoordinatorAddress))
 	client, err := netrpc.DialHTTP("unix", socketName)
 	if err != nil {
 		return nil, models.InProgress, fmt.Errorf("Failed to connect to coordinator at %s: %v", worker.ServerAddress, err)
@@ -151,11 +155,12 @@ func (worker *Worker) doRequestTask() (task *models.MapReduceTask, jobStatus mod
 		}
 
 		if reply.MapReduceTask == nil {
-			return nil, status, fmt.Errorf("Coordinator returned no task")
+			fmt.Sprintf("Coordinator returned no task")
+			return nil, status, nil
 		}
 
 		if !strings.EqualFold(reply.MapReduceTask.WorkerAddress, worker.ServerAddress) {
-			return nil, status, fmt.Errorf("Invalid address for task.: %s", task.ToString())
+			return nil, status, fmt.Errorf("Invalid address for task.: %s", reply.MapReduceTask.ToString())
 		}
 
 		return reply.MapReduceTask, status, nil
@@ -192,7 +197,7 @@ func (worker *Worker) doRemoteFileRead(ioParam *models.FileIOParams) (map[string
 	}
 
 	reply := rpc.FileIOResponse{
-		ClientAddress: coordinator.ServerAddress,
+		ClientAddress: constants.CoordinatorAddress,
 	}
 
 	methodPrefix := "Coordinator"
@@ -230,7 +235,7 @@ func (worker *Worker) doCompleteTask(task *models.MapReduceTask, status models.S
 
 	args := rpc.TaskCompletionRequestArgs{
 		ClientAddress:         worker.ServerAddress,
-		ServerAddress:         coordinator.ServerAddress,
+		ServerAddress:         constants.CoordinatorAddress,
 		TaskId:                task.Id,
 		Type:                  task.Type,
 		Status:                status,
@@ -252,11 +257,11 @@ func (worker *Worker) doCompleteTask(task *models.MapReduceTask, status models.S
 		}
 
 		if !strings.EqualFold(reply.ServerAddress, constants.CoordinatorAddress) {
-			fmt.Errorf("Response from invalid server: %s", reply.ServerAddress)
+			return fmt.Errorf("Response from invalid server: %s", reply.ServerAddress)
 		}
 
 		if !strings.EqualFold(reply.TaskId, task.Id) {
-			fmt.Errorf("Received response for invalid task: %s", reply.TaskId)
+			return fmt.Errorf("Received response for invalid task: %s", reply.TaskId)
 		}
 
 		return nil

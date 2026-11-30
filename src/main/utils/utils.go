@@ -101,8 +101,8 @@ func ReadFiles(fileIOParams *models.FileIOParams) (map[string]string, error) {
 			errs = append(errs, fmt.Errorf("Failed to read content for file %s: %v", match, err))
 			continue
 		}
-
-		result[match] = content
+		fName := strings.TrimSuffix(filepath.Base(match), "."+sanitizedFileFormat)
+		result[fName] = content
 	}
 
 	if len(errs) > 0 {
@@ -120,6 +120,10 @@ func WriteFiles(fileIOParams *models.FileIOParams, content map[string]string) (m
 		strings.TrimSpace(fileIOParams.FileBaseDir),
 		constants.BackwardSlashSeparator,
 		constants.ForwardSlashSeparator)
+
+	if len(sanitizedBaseDir) == 0 {
+		return status, fmt.Errorf("Invalid Base Dir %s", fileIOParams.FileBaseDir)
+	}
 
 	trailingChar := string(sanitizedBaseDir[len(sanitizedBaseDir)-1])
 	if slices.Contains(constants.PathSeparators, trailingChar) {
@@ -176,21 +180,35 @@ func doReadFile(path string) (string, error) {
 	return string(bytes), nil
 }
 
+// atomic write to disk
 func doWriteFile(path string, content string) error {
 	if err := os.MkdirAll(filepath.Dir(path), os.ModePerm); err != nil {
 		return fmt.Errorf("Error creating directories for path %s: %v", path, err)
 	}
 
-	handle, err := os.Create(path)
+	tmpHandle, err := os.CreateTemp(filepath.Dir(path), "tmp-*")
 	if err != nil {
-		return fmt.Errorf("Error creating file %s: %v", path, err)
+		return fmt.Errorf("Error creating temporary file for path %s: %v", path, err)
 	}
 
-	_, err = handle.Write([]byte(content))
+	// Clean up the temp file
+	defer tmpHandle.Close()
+	defer os.Remove(tmpHandle.Name())
+
+	_, err = tmpHandle.WriteString(content)
 	if err != nil {
-		return fmt.Errorf("Error writing to file %s: %v", path, err)
+		return fmt.Errorf("Error writing to temporary file %s: %v", tmpHandle.Name(), err)
 	}
-	handle.Close()
+
+	err = tmpHandle.Sync()
+	if err != nil {
+		return fmt.Errorf("Error saving temp file on disk %s: %v", tmpHandle.Name(), err)
+	}
+
+	err = os.Rename(tmpHandle.Name(), path)
+	if err != nil {
+		return fmt.Errorf("Error renaming temporary file %s to %s: %v", tmpHandle.Name(), path, err)
+	}
 
 	return nil
 }

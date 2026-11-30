@@ -168,6 +168,10 @@ func (coordinator *Coordinator) CompleteTask(args *rpc.TaskCompletionRequestArgs
 	coordinator.mutex.Lock()
 	defer coordinator.mutex.Unlock()
 
+	if len(args.OutFilesRequestParams) == 0 {
+		return fmt.Errorf("No output files provided for task %s", args.TaskId)
+	}
+
 	completedTask, err := coordinator.doCompleteTask(
 		args.ClientAddress,
 		args.TaskId,
@@ -331,20 +335,22 @@ func (coordinator *Coordinator) doCompleteTask(
 		}
 
 		if status == models.Completed {
+			mapTaskIdx, err := strconv.Atoi(strings.TrimPrefix(taskId, constants.MapTaskIdPrefix+constants.HyphenSeparator))
+
+			if err != nil {
+				return nil, fmt.Errorf("Failed to parse map task id %s: %v", taskId, err)
+			}
+
 			for _, fileIOParams := range outFilesRequestParams {
 				partitionKey, err := utils.GetPartitionKey(fileIOParams.FileBaseDir)
 				if err != nil {
 					return nil, fmt.Errorf("Failed to resolve partition key for out file params %s \n Task %s \n %v", fileIOParams.ToString(), taskId, err)
 				}
 				reduceTaskIdx := partitionKey % len(coordinator.rTasks)
-				mapTaskIdx, err := strconv.Atoi(strings.TrimPrefix(taskId, constants.MapTaskIdPrefix+constants.HyphenSeparator))
-				if err != nil {
-					return nil, fmt.Errorf("Failed to parse map task id %s: %v", taskId, err)
-				}
-
 				coordinator.rTasks[reduceTaskIdx].FileInputParams[mapTaskIdx] = fileIOParams
-				completedTask.State = models.Completed
 			}
+
+			completedTask.State = models.Completed
 		} else {
 			completedTask.State = models.Idle
 			completedTask.WorkerAddress = ""

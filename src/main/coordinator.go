@@ -321,7 +321,6 @@ func (coordinator *Coordinator) doCompleteTask(
 					return nil, fmt.Errorf("Worker %s is not assigned to task %s", workerAddress, taskId)
 				}
 
-				task.State = status
 				completedTask = task
 				break
 			}
@@ -331,7 +330,7 @@ func (coordinator *Coordinator) doCompleteTask(
 			return nil, fmt.Errorf("Task with id %s not found", taskId)
 		}
 
-		if completedTask.State == models.Completed {
+		if status == models.Completed {
 			for _, fileIOParams := range outFilesRequestParams {
 				partitionKey, err := utils.GetPartitionKey(fileIOParams.FileBaseDir)
 				if err != nil {
@@ -344,6 +343,7 @@ func (coordinator *Coordinator) doCompleteTask(
 				}
 
 				coordinator.rTasks[reduceTaskIdx].FileInputParams[mapTaskIdx] = fileIOParams
+				completedTask.State = models.Completed
 			}
 		} else {
 			completedTask.State = models.Idle
@@ -358,7 +358,6 @@ func (coordinator *Coordinator) doCompleteTask(
 					return nil, fmt.Errorf("Worker %s is not assigned to task %s", workerAddress, taskId)
 				}
 
-				task.State = status
 				completedTask = task
 				break
 			}
@@ -368,10 +367,10 @@ func (coordinator *Coordinator) doCompleteTask(
 			return nil, fmt.Errorf("Task with id %s not found", taskId)
 		}
 
-		if completedTask.State == models.Completed {
+		if status == models.Completed {
 			content, err := coordinator.doRemoteFileRead(&outFilesRequestParams[0])
 			if err != nil {
-					return nil, fmt.Errorf("Failed to read output file for task %s: %v", taskId, err)
+				return nil, fmt.Errorf("Failed to read output file for task %s: %v", taskId, err)
 			}
 
 			ioParam := models.FileIOParams{
@@ -392,6 +391,8 @@ func (coordinator *Coordinator) doCompleteTask(
 			if err != nil {
 				return nil, fmt.Errorf("Failed to write output file for task %s: %v", taskId, err)
 			}
+
+			completedTask.State = models.Completed
 		} else {
 			completedTask.State = models.Idle
 			completedTask.WorkerAddress = ""

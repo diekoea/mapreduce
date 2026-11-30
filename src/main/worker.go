@@ -33,6 +33,7 @@ type Worker struct {
 
 func (worker *Worker) ServeRpc() error {
 	netrpc.Register(worker)
+	netrpc.HandleHTTP()
 	socketName := fmt.Sprintf("%d.sock", utils.ToHash(worker.ServerAddress))
 	os.Remove(socketName)
 	listener, err := net.Listen("unix", socketName)
@@ -65,6 +66,7 @@ func (worker *Worker) RequestTask() error {
 
 		fmt.Printf("Received task: %s", task.ToString())
 		worker.doHandleTask(task)
+		time.Sleep(constants.TaskRequestInterval)
 	}
 
 	return nil
@@ -115,7 +117,7 @@ func Start(id int,
 
 	err := worker.ServeRpc()
 	if err != nil {
-		fmt.Errorf("%s: Failed to start RPC listener: %v", worker.ServerAddress, err)
+		return fmt.Errorf("%s: Failed to start RPC listener: %v", worker.ServerAddress, err)
 	}
 
 	go worker.RequestTask()

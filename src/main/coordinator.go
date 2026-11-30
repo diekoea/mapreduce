@@ -32,6 +32,7 @@ func (coordinator *Coordinator) Done() bool {
 
 func (coordinator *Coordinator) ServeRpc() error {
 	netrpc.Register(coordinator)
+	netrpc.HandleHTTP()
 	socketName := fmt.Sprintf("%d.sock", utils.ToHash(coordinator.ServerAddress))
 	os.Remove(socketName)
 	listener, err := net.Listen("unix", socketName)
@@ -245,7 +246,7 @@ func InitCoordinator(mrSpec *models.MapReduceSpec) (*Coordinator, error) {
 	// start rpc server
 	err = coordinator.ServeRpc()
 	if err != nil {
-		fmt.Errorf("%s: Failed to start RPC listener: %v", coordinator.ServerAddress, err)
+		return nil, fmt.Errorf("%s: Failed to start RPC listener: %v", coordinator.ServerAddress, err)
 	}
 
 	// fault check  and dispatch tasks if any worker is unhealthy
@@ -492,9 +493,9 @@ func (coordinator *Coordinator) doFaultCheck(serverAddress string) error {
 		}
 
 		if !strings.EqualFold(reply.ServerAddress, serverAddress) {
-			fmt.Errorf("Response from invalid server: %s", reply.ServerAddress)
+			return fmt.Errorf("Response from invalid server: %s", reply.ServerAddress)
 		}
-
+		return nil
 	case <-time.After(constants.HeartBeatTimeout):
 		// Timeout occurred
 		return fmt.Errorf("Timeout waiting for heartbeat response from worker %s", serverAddress)

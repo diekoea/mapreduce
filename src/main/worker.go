@@ -51,6 +51,7 @@ func (worker *Worker) RequestTask() error {
 		task, jobStatus, err := worker.doRequestTask()
 		if err != nil {
 			fmt.Printf("Error requesting task: %v\n", err)
+			time.Sleep(constants.TaskRequestInterval)
 			continue
 		}
 
@@ -61,6 +62,7 @@ func (worker *Worker) RequestTask() error {
 
 		if task == nil {
 			fmt.Printf("Did not receive task. Requesting again, Job Status: %s", jobStatus.ToString())
+			time.Sleep(constants.TaskRequestInterval)
 			continue
 		}
 

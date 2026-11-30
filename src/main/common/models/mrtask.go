@@ -2,6 +2,7 @@ package models
 
 import (
 	"mapreduce/common/constants"
+	"strconv"
 	"time"
 )
 
@@ -10,6 +11,7 @@ type MapReduceTask struct {
 	Type            Type
 	State           State
 	FileInputParams map[int]FileIOParams
+	NPartitions     int
 	WorkerAddress   string
 	CreatedAtUtc    time.Time
 	DispatchedAtUtc time.Time
@@ -35,6 +37,7 @@ func (c *MapReduceTask) Clone() *MapReduceTask {
 		Type:            c.Type,
 		State:           c.State,
 		FileInputParams: c.FileInputParams,
+		NPartitions:     c.NPartitions,
 		WorkerAddress:   c.WorkerAddress,
 		CreatedAtUtc:    c.CreatedAtUtc,
 		DispatchedAtUtc: c.DispatchedAtUtc,
@@ -62,6 +65,7 @@ func (t *MapReduceTask) ToString() string {
 	for _, params := range t.FileInputParams {
 		str += params.ToString() + "\n"
 	}
+	str += "NPartitions: " + strconv.Itoa(t.NPartitions) + "\n"
 	str += "CreatedAtUtc: " + t.CreatedAtUtc.String() + "\n"
 	str += "DispatchedAtUtc: " + t.DispatchedAtUtc.String() + "\n"
 	return str

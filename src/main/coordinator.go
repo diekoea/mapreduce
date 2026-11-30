@@ -226,13 +226,14 @@ func InitCoordinator(mrSpec *models.MapReduceSpec) (*Coordinator, error) {
 			FileInputParams: map[int]models.FileIOParams{
 				0: mapIOParam,
 			},
+			NPartitions:  mrSpec.Output.NTasks,
 			CreatedAtUtc: time.Now().UTC(),
 		}
 		coordinator.mTasks = append(coordinator.mTasks, &task)
 	}
 
 	// init reduce tasks
-	for i := 0; i < mrSpec.NMachines; i++ {
+	for i := 0; i < mrSpec.Output.NTasks; i++ {
 		task := models.MapReduceTask{
 			Id:              fmt.Sprintf("%s-%d", constants.ReduceTaskIdPrefix, i),
 			Type:            models.Reduce,
@@ -306,7 +307,7 @@ func (coordinator *Coordinator) doDispatchTask(clientAddress string, utcNow time
 	mapTasksCompleted := true
 	for _, task := range coordinator.mTasks {
 		if task.TryDispatch(clientAddress, utcNow) {
-			return task, nil
+			return task.Clone(), nil
 		} else {
 			mapTasksCompleted = mapTasksCompleted && task.State == models.Completed
 		}
@@ -316,7 +317,7 @@ func (coordinator *Coordinator) doDispatchTask(clientAddress string, utcNow time
 	if mapTasksCompleted {
 		for _, task := range coordinator.rTasks {
 			if task.TryDispatch(clientAddress, utcNow) {
-				return task, nil
+				return task.Clone(), nil
 			}
 		}
 	}

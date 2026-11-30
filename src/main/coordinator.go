@@ -294,7 +294,7 @@ func (coordinator *Coordinator) doLoadInput(mrInput *models.MapReduceInput, nMac
 }
 
 func (coordinator *Coordinator) doDispatchTask(clientAddress string, utcNow time.Time) (*models.MapReduceTask, error) {
-	mapTasksCompleted := false
+	mapTasksCompleted := true
 	for _, task := range coordinator.mTasks {
 		if task.TryDispatch(clientAddress, utcNow) {
 			return task, nil
@@ -347,6 +347,7 @@ func (coordinator *Coordinator) doCompleteTask(
 			}
 
 			for _, fileIOParams := range outFilesRequestParams {
+				fileIOParams.ServerAddress = workerAddress
 				partitionKey, err := utils.GetPartitionKey(fileIOParams.FileBaseDir)
 				if err != nil {
 					return nil, fmt.Errorf("Failed to resolve partition key for out file params %s \n Task %s \n %v", fileIOParams.ToString(), taskId, err)

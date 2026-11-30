@@ -57,9 +57,13 @@ func ReadFiles(fileIOParams *models.FileIOParams) (map[string]string, error) {
 	errs := make([]error, 0)
 
 	sanitizedBaseDir := strings.ReplaceAll(
-		strings.ToLower(strings.TrimSpace(fileIOParams.FileBaseDir)),
+		strings.TrimSpace(fileIOParams.FileBaseDir),
 		constants.BackwardSlashSeparator,
 		constants.ForwardSlashSeparator)
+
+	if len(sanitizedBaseDir) == 0 {
+		return result, fmt.Errorf("Invalid Base Dir %s", fileIOParams.FileBaseDir)
+	}
 
 	trailingChar := string(sanitizedBaseDir[len(sanitizedBaseDir)-1])
 	if slices.Contains(constants.PathSeparators, trailingChar) {
@@ -71,7 +75,7 @@ func ReadFiles(fileIOParams *models.FileIOParams) (map[string]string, error) {
 	}
 
 	sanitizedFilePattern := strings.ReplaceAll(
-		strings.ToLower(strings.TrimSpace(fileIOParams.FilePattern)),
+		strings.TrimSpace(fileIOParams.FilePattern),
 		constants.BackwardSlashSeparator,
 		constants.ForwardSlashSeparator)
 
@@ -79,7 +83,7 @@ func ReadFiles(fileIOParams *models.FileIOParams) (map[string]string, error) {
 		sanitizedFilePattern = constants.CaptureAll
 	}
 
-	sanitizedFileFormat := strings.ToLower(strings.TrimSpace(fileIOParams.FileFormat))
+	sanitizedFileFormat := strings.TrimSpace(fileIOParams.FileFormat)
 	if len(sanitizedFileFormat) == 0 {
 		sanitizedFileFormat = constants.TextFileExtension
 	}
@@ -113,7 +117,7 @@ func WriteFiles(fileIOParams *models.FileIOParams, content map[string]string) (m
 	status := make(map[string]bool)
 
 	sanitizedBaseDir := strings.ReplaceAll(
-		strings.ToLower(strings.TrimSpace(fileIOParams.FileBaseDir)),
+		strings.TrimSpace(fileIOParams.FileBaseDir),
 		constants.BackwardSlashSeparator,
 		constants.ForwardSlashSeparator)
 
@@ -127,7 +131,7 @@ func WriteFiles(fileIOParams *models.FileIOParams, content map[string]string) (m
 	}
 
 	sanitizedFilePattern := strings.ReplaceAll(
-		strings.ToLower(strings.TrimSpace(fileIOParams.FilePattern)),
+		strings.TrimSpace(fileIOParams.FilePattern),
 		constants.BackwardSlashSeparator,
 		constants.ForwardSlashSeparator)
 
@@ -135,7 +139,7 @@ func WriteFiles(fileIOParams *models.FileIOParams, content map[string]string) (m
 		sanitizedFilePattern = ""
 	}
 
-	sanitizedFileFormat := strings.ToLower(strings.TrimSpace(fileIOParams.FileFormat))
+	sanitizedFileFormat := strings.TrimSpace(fileIOParams.FileFormat)
 	if len(sanitizedFileFormat) == 0 {
 		sanitizedFileFormat = constants.TextFileExtension
 	}

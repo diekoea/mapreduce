@@ -295,14 +295,14 @@ func (coordinator *Coordinator) doLoadInput(mrInput *models.MapReduceInput, nMac
 
 func (coordinator *Coordinator) doDispatchTask(clientAddress string, utcNow time.Time) (*models.MapReduceTask, error) {
 	for _, task := range coordinator.mTasks {
-		if task.TryDispatch(clientAddress, utcNow, len(coordinator.mTasks)) {
+		if task.TryDispatch(clientAddress, utcNow) {
 			return task, nil
 		}
 	}
 
 	// dispatch reduce tasks only if all map tasks are completed
 	for _, task := range coordinator.rTasks {
-		if task.TryDispatch(clientAddress, utcNow, len(coordinator.mTasks)) {
+		if task.TryDispatch(clientAddress, utcNow) {
 			return task, nil
 		}
 	}

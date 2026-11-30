@@ -167,6 +167,7 @@ func WriteFiles(fileIOParams *models.FileIOParams, content map[string]string) (m
 
 func doReadFile(path string) (string, error) {
 	handle, err := os.Open(path)
+	defer handle.Close()
 	if err != nil {
 		return "", fmt.Errorf("Error opening file %s: %v", path, err)
 	}
@@ -175,7 +176,6 @@ func doReadFile(path string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("Error reading file %s: %v", path, err)
 	}
-	handle.Close()
 
 	return string(bytes), nil
 }
@@ -188,7 +188,7 @@ func doWriteFile(path string, content string) error {
 
 	tmpHandle, err := os.CreateTemp(filepath.Dir(path), "tmp-*")
 	if err != nil {
-		return fmt.Errorf("Error creating temporary file for path %s: %v", path, err)
+		return fmt.Errorf("Error creating temp file for path %s: %v", path, err)
 	}
 
 	// Clean up the temp file
@@ -197,7 +197,7 @@ func doWriteFile(path string, content string) error {
 
 	_, err = tmpHandle.WriteString(content)
 	if err != nil {
-		return fmt.Errorf("Error writing to temporary file %s: %v", tmpHandle.Name(), err)
+		return fmt.Errorf("Error writing to temp file %s: %v", tmpHandle.Name(), err)
 	}
 
 	err = tmpHandle.Sync()
@@ -205,9 +205,14 @@ func doWriteFile(path string, content string) error {
 		return fmt.Errorf("Error saving temp file on disk %s: %v", tmpHandle.Name(), err)
 	}
 
+	err = tmpHandle.Close()
+	if err != nil {
+		return fmt.Errorf("Error closing temp file %s: %v", tmpHandle.Name(), err)
+	}
+
 	err = os.Rename(tmpHandle.Name(), path)
 	if err != nil {
-		return fmt.Errorf("Error renaming temporary file %s to %s: %v", tmpHandle.Name(), path, err)
+		return fmt.Errorf("Error renaming temp file %s to %s: %v", tmpHandle.Name(), path, err)
 	}
 
 	return nil

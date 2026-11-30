@@ -15,14 +15,10 @@ type MapReduceTask struct {
 	DispatchedAtUtc time.Time
 }
 
-func (t *MapReduceTask) TryDispatch(workerAddress string, utcNow time.Time, nMap int) bool {
+func (t *MapReduceTask) TryDispatch(workerAddress string, utcNow time.Time) bool {
 
 	var canDispatch = t.State == Idle ||
 		(t.State == InProgress && utcNow.Sub(t.DispatchedAtUtc) > constants.TaskCompletionTimeout)
-
-	if t.Type == Reduce && len(t.FileInputParams) < nMap {
-		canDispatch = false
-	}
 
 	if canDispatch {
 		t.State = InProgress

@@ -40,14 +40,20 @@ const TextFileExtension = "txt"
 
 const FaultCheckInterval = OneSecond
 
+const TaskRequestTimeout = FiveSeconds
+
 const HeartBeatTimeout = FiveSeconds
 
 const FileIOTimeout = TenSeconds
+
+const CompleteTaskTimeout = ThirtySeconds
 
 const OneSecond = 1 * time.Second
 
 const FiveSeconds = 5 * time.Second
 
 const TenSeconds = 10 * time.Second
+
+const ThirtySeconds = 30 * time.Second
 
 const TaskCompletionTimeout = TenSeconds

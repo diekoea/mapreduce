@@ -30,21 +30,22 @@ func (coordinator *Coordinator) Done() bool {
 	return coordinator.done()
 }
 
-func (coordinator *Coordinator) ServeRpc() {
+func (coordinator *Coordinator) ServeRpc() error {
 	netrpc.Register(coordinator)
 	socketName := fmt.Sprintf("%d.sock", utils.ToHash(coordinator.ServerAddress))
 	os.Remove(socketName)
 	listener, err := net.Listen("unix", socketName)
 	if err != nil {
 		fmt.Printf("Error starting listener: %v\n", err)
-		return
+		return err
 	}
 
 	go http.Serve(listener, nil)
+	return nil
 }
 
 func (coordinator *Coordinator) FaultCheck() error {
-	for true {
+	for {
 		coordinator.mutex.Lock()
 
 		// break if all tasks are completed
@@ -118,6 +119,10 @@ func (coordinator *Coordinator) ReadFile(args *rpc.FileIORequestArgs, reply *rpc
 	content, err := utils.ReadFiles(&args.FileIOParams)
 	if err != nil {
 		return fmt.Errorf("Error reading file %s: %v", args.FileIOParams, err)
+	}
+
+	if len(content) == 0 {
+		return fmt.Errorf("No files matched %s", args.FileIOParams.ToString())
 	}
 
 	reply.ServerAddress = coordinator.ServerAddress
@@ -432,7 +437,6 @@ func (coordinator *Coordinator) doRemoteFileRead(ioParam *models.FileIOParams) (
 
 	reply := rpc.FileIOResponse{
 		ClientAddress: coordinator.ServerAddress,
-		ServerAddress: ioParam.ServerAddress,
 	}
 
 	call := client.Go("Worker.ReadFile", &args, &reply, nil)
@@ -444,6 +448,11 @@ func (coordinator *Coordinator) doRemoteFileRead(ioParam *models.FileIOParams) (
 		if call.Error != nil {
 			return nil, fmt.Errorf("Failed to read remote file(s) %s: %v", ioParam.ToString(), call.Error)
 		}
+
+		if !strings.EqualFold(reply.ServerAddress, ioParam.ServerAddress) {
+			return nil, fmt.Errorf("Response from invalid server: %s", reply.ServerAddress)
+		}
+
 		return reply.Content, nil
 	case <-time.After(constants.FileIOTimeout):
 		// Timeout occurred
@@ -467,7 +476,6 @@ func (coordinator *Coordinator) doFaultCheck(serverAddress string) error {
 
 	reply := rpc.HeartBeatResponse{
 		ClientAddress: coordinator.ServerAddress,
-		ServerAddress: serverAddress,
 	}
 
 	call := client.Go("Worker.HeartBeat", &args, &reply, nil)
@@ -476,7 +484,14 @@ func (coordinator *Coordinator) doFaultCheck(serverAddress string) error {
 	select {
 	case <-call.Done:
 		// RPC call completed successfully
-		return call.Error
+		if call.Error != nil {
+			return fmt.Errorf("Failed to get heartbeat %s: %v", serverAddress, call.Error)
+		}
+
+		if !strings.EqualFold(reply.ServerAddress, serverAddress) {
+			fmt.Errorf("Response from invalid server: %s", reply.ServerAddress)
+		}
+
 	case <-time.After(constants.HeartBeatTimeout):
 		// Timeout occurred
 		return fmt.Errorf("Timeout waiting for heartbeat response from worker %s", serverAddress)

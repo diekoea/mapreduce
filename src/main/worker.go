@@ -211,7 +211,7 @@ func (worker *Worker) doMap(task *models.MapReduceTask) ([]models.FileIOParams, 
 	}
 
 	inputParam, ok := task.FileInputParams[0]
-	if !ok || strings.EqualFold(inputParam.ServerAddress, constants.CoordinatorAddress) {
+	if !ok || !strings.EqualFold(inputParam.ServerAddress, constants.CoordinatorAddress) {
 		return nil, fmt.Errorf("Task %s has invalid input", task.ToString())
 	}
 
@@ -232,8 +232,8 @@ func (worker *Worker) doMap(task *models.MapReduceTask) ([]models.FileIOParams, 
 
 	// init req param for each out partition
 	ioParams := make([]models.FileIOParams, 0, task.NPartitions)
-	for idx, partiton := range partitions {
-		fContent, err := utils.Encode(partiton)
+	for idx, partition := range partitions {
+		fContent, err := utils.Encode(partition)
 		if err != nil {
 			return nil, fmt.Errorf("Error encoding parition %d of task %s: %v", idx, task.ToString(), err)
 		}
@@ -250,7 +250,7 @@ func (worker *Worker) doMap(task *models.MapReduceTask) ([]models.FileIOParams, 
 		}
 
 		_, err = utils.WriteFiles(
-			&inputParam,
+			&outParam,
 			map[string]string{fName: fContent})
 
 		if err != nil {
@@ -264,13 +264,8 @@ func (worker *Worker) doMap(task *models.MapReduceTask) ([]models.FileIOParams, 
 }
 
 func (worker *Worker) doReduce(task *models.MapReduceTask) ([]models.FileIOParams, error) {
-	// require at least one input
-	if len(task.FileInputParams) < 1 {
-		return nil, fmt.Errorf("Task %s has invalid input", task.ToString())
-	}
-
-	mapTaskKeys := make([]int, len(task.FileInputParams))
-	for key, _ := range task.FileInputParams {
+	mapTaskKeys := make([]int, 0, len(task.FileInputParams))
+	for key := range task.FileInputParams {
 		mapTaskKeys = append(mapTaskKeys, key)
 	}
 
@@ -279,7 +274,7 @@ func (worker *Worker) doReduce(task *models.MapReduceTask) ([]models.FileIOParam
 
 	// ["key"] : ["value1", "value2", ...]
 	kvsAggregate := make(map[string][]string)
-	for key, _ := range mapTaskKeys {
+	for _, key := range mapTaskKeys {
 		inputParam := task.FileInputParams[key]
 		content, err := worker.doRemoteFileRead(&inputParam)
 		if err != nil {
@@ -299,8 +294,8 @@ func (worker *Worker) doReduce(task *models.MapReduceTask) ([]models.FileIOParam
 		}
 	}
 
-	keys := make([]string, len(kvsAggregate))
-	for key, _ := range kvsAggregate {
+	keys := make([]string, 0, len(kvsAggregate))
+	for key := range kvsAggregate {
 		keys = append(keys, key)
 	}
 

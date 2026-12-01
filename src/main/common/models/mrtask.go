@@ -2,7 +2,6 @@ package models
 
 import (
 	"mapreduce/common/constants"
-	"mapreduce/common/models"
 	"strconv"
 	"strings"
 	"time"
@@ -56,10 +55,10 @@ func (t *MapReduceTask) Idx() int {
 	var idx int
 
 	switch t.Type {
-	case models.Map:
-		idxStr = strings.TrimPrefix(t.Id, constants.MapTaskIdPrefix)
-	case models.Reduce:
-		idxStr = strings.TrimPrefix(t.Id, constants.ReduceTaskIdPrefix)
+	case Map:
+		idxStr = strings.TrimPrefix(t.Id, constants.MapTaskIdPrefix+constants.HyphenSeparator)
+	case Reduce:
+		idxStr = strings.TrimPrefix(t.Id, constants.ReduceTaskIdPrefix+constants.HyphenSeparator)
 	}
 
 	idx, _ = strconv.Atoi(idxStr)

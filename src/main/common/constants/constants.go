@@ -16,7 +16,7 @@ const CoordinatorOutDir = "coordinator/out/mapreduce"
 
 const WorkerMapOutDirNamePattern = "workers/%s/map/%s"
 
-const WorkerReduceOutDirNamePattern = "workers/%s/map/%s"
+const WorkerReduceOutDirNamePattern = "workers/%s/reduce/%s"
 
 const MapTaskInFileNamePrefix = "map-in"
 

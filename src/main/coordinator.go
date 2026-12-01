@@ -362,7 +362,7 @@ func (coordinator *Coordinator) doCompleteTask(
 
 			for _, fileIOParams := range outFilesRequestParams {
 				fileIOParams.ServerAddress = workerAddress
-				partitionId, err := utils.GetPartition(fileIOParams.FileFormat)
+				partitionId, err := utils.GetPartition(fileIOParams.FilePattern)
 				if err != nil {
 					return nil, fmt.Errorf("Failed to resolve partition key for out file params %s \n Task %s \n %v", fileIOParams.ToString(), taskId, err)
 				}

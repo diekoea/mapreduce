@@ -38,19 +38,27 @@ func (worker *Worker) ServeRpc() error {
 }
 
 func (worker *Worker) RequestTask() error {
+	consecutiveFailures := 0
 	for {
 		task, jobStatus, err := worker.doRequestTask()
 		if err != nil {
+			consecutiveFailures++
+			if consecutiveFailures >= constants.WorkerMaxConsecutiveFailures {
+				fmt.Printf("Gracefully shutting down worker %s after %d attempts", worker.ServerAddress, consecutiveFailures)
+				break
+			}
+
 			fmt.Printf("Error requesting task: %v\n", err)
 			time.Sleep(constants.TaskRequestInterval)
 			continue
 		}
 
-		// stop requesting if coordinatr has all work done
+		// stop requesting if coordinator has all work done
 		if jobStatus == models.Completed {
 			break
 		}
 
+		consecutiveFailures = 0
 		if task == nil {
 			fmt.Printf("Did not receive task. Requesting again, Job Status: %s", jobStatus.ToString())
 			time.Sleep(constants.TaskRequestInterval)

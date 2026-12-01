@@ -5,6 +5,7 @@ import (
 	"log"
 	"mapreduce"
 	"mapreduce/registry"
+	_ "mapreduce/registry/apps"
 	"os"
 )
 

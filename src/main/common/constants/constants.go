@@ -40,6 +40,8 @@ const CaptureAll = "*"
 
 const TextFileExtension = "txt"
 
+const WorkerMaxConsecutiveFailures = 30
+
 const FaultCheckInterval = OneSecond
 
 const TaskRequestInterval = OneSecond

@@ -218,9 +218,10 @@ func InitCoordinator(mrSpec *models.MapReduceSpec) (*Coordinator, error) {
 	// init map tasks
 	for i := 0; i < mrSpec.NMachines; i++ {
 		mapIOParam := models.FileIOParams{
-			FileBaseDir: constants.CoordinatorInDir,
-			FilePattern: fmt.Sprintf("%s-%d", constants.MapTaskInFileNamePrefix, i),
-			FileFormat:  constants.TextFileExtension,
+			ServerAddress: coordinator.ServerAddress,
+			FileBaseDir:   constants.CoordinatorInDir,
+			FilePattern:   fmt.Sprintf("%s-%d", constants.MapTaskInFileNamePrefix, i),
+			FileFormat:    constants.TextFileExtension,
 		}
 
 		task := models.MapReduceTask{

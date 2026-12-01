@@ -18,8 +18,8 @@ import (
 
 type Worker struct {
 	ServerAddress string
-	mapf          func(string, string) []models.KeyValue
-	reducef       func(string, []string) string
+	mapf          models.MapFunc
+	reducef       models.ReduceFunc
 }
 
 func (worker *Worker) ServeRpc() error {
@@ -106,8 +106,8 @@ func (worker *Worker) HeartBeat(args *rpc.HeartBeatRequestArgs, reply *rpc.Heart
 }
 
 func Start(id int,
-	mapf func(string, string) []models.KeyValue,
-	reducef func(string, []string) string) <-chan error {
+	mapf models.MapFunc,
+	reducef models.ReduceFunc) <-chan error {
 	worker := Worker{
 		ServerAddress: fmt.Sprintf("%s-%d", constants.WorkerAddressPrefix, id),
 		mapf:          mapf,
@@ -235,7 +235,7 @@ func (worker *Worker) doMap(task *models.MapReduceTask) ([]models.FileIOParams, 
 	for idx, partition := range partitions {
 		fContent, err := utils.Encode(partition)
 		if err != nil {
-			return nil, fmt.Errorf("Error encoding parition %d of task %s: %v", idx, task.ToString(), err)
+			return nil, fmt.Errorf("Error encoding partition %d of task %s: %v", idx, task.ToString(), err)
 		}
 
 		fName := fmt.Sprintf("%s-%d", constants.MapTaskOutputFileNamePrefix, idx)
@@ -254,7 +254,7 @@ func (worker *Worker) doMap(task *models.MapReduceTask) ([]models.FileIOParams, 
 			map[string]string{fName: fContent})
 
 		if err != nil {
-			return nil, fmt.Errorf("Error writing parition %d of task %s: %v", idx, task.ToString(), err)
+			return nil, fmt.Errorf("Error writing partition %d of task %s: %v", idx, task.ToString(), err)
 		}
 
 		ioParams = append(ioParams, outParam)

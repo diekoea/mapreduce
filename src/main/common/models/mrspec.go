@@ -9,16 +9,12 @@ type MapReduceSpec struct {
 }
 
 func (mrSpec *MapReduceSpec) IsValid() bool {
-	if mrSpec == nil {
-		return false
-	}
-
-	if mrSpec.Input == nil ||
-		len(mrSpec.Input.FileBaseDir) == 0 {
-		return false
-	}
-
-	if mrSpec.Output.NTasks == 0 {
+	if mrSpec == nil ||
+		mrSpec.NMachines <= 0 ||
+		mrSpec.Input == nil ||
+		len(mrSpec.Input.FileBaseDir) == 0 ||
+		mrSpec.Output == nil ||
+		mrSpec.Output.NTasks <= 0 {
 		return false
 	}
 

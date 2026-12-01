@@ -10,6 +10,8 @@ import (
 	"net/http"
 	netrpc "net/rpc"
 	"os"
+	"path"
+	"slices"
 	"strings"
 	"time"
 )
@@ -19,17 +21,6 @@ type Worker struct {
 	mapf          func(string, string) []models.KeyValue
 	reducef       func(string, []string) string
 }
-
-// for a map task
-// - read input file content from ... (rpc)
-// - write result to temp file on disk
-// - return intermediate file name to coordinator
-
-// for a reduce task
-// - read from worker disk (rpc)
-// - write to temp file on disk
-// - return state to coordinator
-// - rename temp file atomically to final output file name
 
 func (worker *Worker) ServeRpc() error {
 	netrpc.Register(worker)
@@ -67,7 +58,13 @@ func (worker *Worker) RequestTask() error {
 		}
 
 		fmt.Printf("Received task: %s", task.ToString())
-		worker.doHandleTask(task)
+
+		// task handling failures should not crash loop
+		err = worker.doHandleTask(task)
+		if err != nil {
+			fmt.Printf("%s: Error occured while handling task %s: %v", worker.ServerAddress, task.ToString(), err)
+		}
+
 		time.Sleep(constants.TaskRequestInterval)
 	}
 
@@ -166,7 +163,6 @@ func (worker *Worker) doRequestTask() (task *models.MapReduceTask, jobStatus mod
 		}
 
 		if reply.MapReduceTask == nil {
-			fmt.Printf("Coordinator returned no task")
 			return nil, status, nil
 		}
 
@@ -181,16 +177,162 @@ func (worker *Worker) doRequestTask() (task *models.MapReduceTask, jobStatus mod
 }
 
 func (worker *Worker) doHandleTask(task *models.MapReduceTask) error {
+	var outFilesParams []models.FileIOParams
+	var err error
+
 	switch task.Type {
 	case models.Map:
-		// stub for map tasks
-		return nil
+		outFilesParams, err = worker.doMap(task)
 	case models.Reduce:
-		// stub for reduce tasks
-		return nil
+		outFilesParams, err = worker.doReduce(task)
 	default:
-		return fmt.Errorf("%s: Invalid task type %s", worker.ServerAddress, task.Type.ToString())
+		err = fmt.Errorf("%s: Invalid task type %s", worker.ServerAddress, task.Type.ToString())
 	}
+
+	status := models.Completed
+
+	// faulted tasks will be dispatched
+	if err != nil {
+		fmt.Printf("%s: task %s failed: %v\n", worker.ServerAddress, task.Id, err)
+		status = models.Faulted
+	}
+
+	return worker.doCompleteTask(task, status, outFilesParams)
+}
+
+func (worker *Worker) doMap(task *models.MapReduceTask) ([]models.FileIOParams, error) {
+	if task.NPartitions <= 0 {
+		return nil, fmt.Errorf("Task %s produces invalid partitions", task.ToString())
+	}
+
+	// require a single file(s) input
+	if len(task.FileInputParams) != 1 {
+		return nil, fmt.Errorf("Task %s has invalid input", task.ToString())
+	}
+
+	inputParam, ok := task.FileInputParams[0]
+	if !ok || strings.EqualFold(inputParam.ServerAddress, constants.CoordinatorAddress) {
+		return nil, fmt.Errorf("Task %s has invalid input", task.ToString())
+	}
+
+	content, err := worker.doRemoteFileRead(&inputParam)
+	if err != nil {
+		return nil, err
+	}
+
+	// init kv partitions
+	partitions := make([][]models.KeyValue, task.NPartitions)
+	for fName, fContent := range content {
+		kvs := worker.mapf(fName, fContent)
+		for _, kv := range kvs {
+			partitionIdx := utils.ToHash(kv.Key, task.NPartitions)
+			partitions[partitionIdx] = append(partitions[partitionIdx], kv)
+		}
+	}
+
+	// init req param for each out partition
+	ioParams := make([]models.FileIOParams, 0, task.NPartitions)
+	for idx, partiton := range partitions {
+		fContent, err := utils.Encode(partiton)
+		if err != nil {
+			return nil, fmt.Errorf("Error encoding parition %d of task %s: %v", idx, task.ToString(), err)
+		}
+
+		fName := fmt.Sprintf("%s-%d", constants.MapTaskOutputFileNamePrefix, idx)
+		outParam := models.FileIOParams{
+			ServerAddress: worker.ServerAddress,
+			FileBaseDir: fmt.Sprintf(
+				constants.WorkerMapOutDirNamePattern,
+				path.Base(worker.ServerAddress),
+				task.Id),
+			FilePattern: fName,
+			FileFormat:  constants.TextFileExtension,
+		}
+
+		_, err = utils.WriteFiles(
+			&inputParam,
+			map[string]string{fName: fContent})
+
+		if err != nil {
+			return nil, fmt.Errorf("Error writing parition %d of task %s: %v", idx, task.ToString(), err)
+		}
+
+		ioParams = append(ioParams, outParam)
+	}
+
+	return ioParams, nil
+}
+
+func (worker *Worker) doReduce(task *models.MapReduceTask) ([]models.FileIOParams, error) {
+	// require at least one input
+	if len(task.FileInputParams) < 1 {
+		return nil, fmt.Errorf("Task %s has invalid input", task.ToString())
+	}
+
+	mapTaskKeys := make([]int, len(task.FileInputParams))
+	for key, _ := range task.FileInputParams {
+		mapTaskKeys = append(mapTaskKeys, key)
+	}
+
+	// pre-sort for deterministic output
+	slices.Sort(mapTaskKeys)
+
+	// ["key"] : ["value1", "value2", ...]
+	kvsAggregate := make(map[string][]string)
+	for key, _ := range mapTaskKeys {
+		inputParam := task.FileInputParams[key]
+		content, err := worker.doRemoteFileRead(&inputParam)
+		if err != nil {
+			return nil, fmt.Errorf("Error fetching map %d output for task %s: %v", key, task.ToString(), err)
+		}
+
+		for _, fContent := range content {
+			kvs, err := utils.Decode(fContent)
+			if err != nil {
+				return nil, fmt.Errorf("Error decoding map %d output for task %s: %v", key, task.ToString(), err)
+			}
+
+			// aggregate values by key
+			for _, kv := range kvs {
+				kvsAggregate[kv.Key] = append(kvsAggregate[kv.Key], kv.Value)
+			}
+		}
+	}
+
+	keys := make([]string, len(kvsAggregate))
+	for key, _ := range kvsAggregate {
+		keys = append(keys, key)
+	}
+
+	// pre-sort for deterministic output
+	slices.Sort(keys)
+
+	var stringBuilder strings.Builder
+	for _, key := range keys {
+		fmt.Fprintf(&stringBuilder, "%s %s\n", key, worker.reducef(key, kvsAggregate[key]))
+	}
+
+	fName := fmt.Sprintf("%s-%d", constants.ReduceTaskOutputFileNamePrefix, task.Idx())
+	fContent := stringBuilder.String()
+	outParam := models.FileIOParams{
+		ServerAddress: worker.ServerAddress,
+		FileBaseDir: fmt.Sprintf(
+			constants.WorkerReduceOutDirNamePattern,
+			path.Base(worker.ServerAddress),
+			task.Id),
+		FilePattern: fName,
+		FileFormat:  constants.TextFileExtension,
+	}
+
+	_, err := utils.WriteFiles(
+		&outParam,
+		map[string]string{fName: fContent})
+
+	if err != nil {
+		return nil, fmt.Errorf("Error writing output of task %s: %v", task.ToString(), err)
+	}
+
+	return []models.FileIOParams{outParam}, nil
 }
 
 func (worker *Worker) doRemoteFileRead(ioParam *models.FileIOParams) (map[string]string, error) {
@@ -280,9 +422,3 @@ func (worker *Worker) doCompleteTask(task *models.MapReduceTask, status models.S
 		return fmt.Errorf("Timed out waiting for coordinator to complete task %s", task.ToString())
 	}
 }
-
-// To-do
-// [] implement worker rpc server
-// [] implement worker task handler
-// [] impl send rpc request helper
-// [] im

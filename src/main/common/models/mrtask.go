@@ -2,7 +2,9 @@ package models
 
 import (
 	"mapreduce/common/constants"
+	"mapreduce/common/models"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -31,22 +33,37 @@ func (t *MapReduceTask) TryDispatch(workerAddress string, utcNow time.Time) bool
 	return canDispatch
 }
 
-func (c *MapReduceTask) Clone() *MapReduceTask {
-	ioParamsClone := make(map[int]FileIOParams, len(c.FileInputParams))
-	for k, v := range c.FileInputParams {
+func (t *MapReduceTask) Clone() *MapReduceTask {
+	ioParamsClone := make(map[int]FileIOParams, len(t.FileInputParams))
+	for k, v := range t.FileInputParams {
 		ioParamsClone[k] = v
 	}
 
 	return &MapReduceTask{
-		Id:              c.Id,
-		Type:            c.Type,
-		State:           c.State,
+		Id:              t.Id,
+		Type:            t.Type,
+		State:           t.State,
 		FileInputParams: ioParamsClone,
-		NPartitions:     c.NPartitions,
-		WorkerAddress:   c.WorkerAddress,
-		CreatedAtUtc:    c.CreatedAtUtc,
-		DispatchedAtUtc: c.DispatchedAtUtc,
+		NPartitions:     t.NPartitions,
+		WorkerAddress:   t.WorkerAddress,
+		CreatedAtUtc:    t.CreatedAtUtc,
+		DispatchedAtUtc: t.DispatchedAtUtc,
 	}
+}
+
+func (t *MapReduceTask) Idx() int {
+	var idxStr string
+	var idx int
+
+	switch t.Type {
+	case models.Map:
+		idxStr = strings.TrimPrefix(t.Id, constants.MapTaskIdPrefix)
+	case models.Reduce:
+		idxStr = strings.TrimPrefix(t.Id, constants.ReduceTaskIdPrefix)
+	}
+
+	idx, _ = strconv.Atoi(idxStr)
+	return idx
 }
 
 func (t *MapReduceTask) ToString() string {

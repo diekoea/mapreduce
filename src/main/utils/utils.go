@@ -1,6 +1,7 @@
 package utils
 
 import (
+	"encoding/json"
 	"fmt"
 	"io"
 	"mapreduce/common/constants"
@@ -13,12 +14,50 @@ import (
 	"strings"
 )
 
-func ToHash(s string) int {
+func ToHash(s string, mod ...int) int {
 	hash := 0
 	for _, c := range s {
 		hash = (hash*31 + int(c)) % 1000000007
 	}
+
+	if len(mod) > 0 {
+		hash = hash % mod[0]
+	}
+
 	return hash
+}
+
+func Encode(kvs []models.KeyValue) (string, error) {
+	var stringBuilder strings.Builder
+	encoder := json.NewEncoder(&stringBuilder)
+	for _, kv := range kvs {
+		if err := encoder.Encode(kv); err != nil {
+			return "", err
+		}
+	}
+
+	return stringBuilder.String(), nil
+}
+
+func Decode(fContent string) ([]models.KeyValue, error) {
+	stringReader := strings.NewReader(fContent)
+	decoder := json.NewDecoder(stringReader)
+
+	kvs := make([]models.KeyValue, 0)
+
+	for {
+		var kv models.KeyValue
+		err := decoder.Decode(&kv)
+		if err == io.EOF {
+			return kvs, nil
+		}
+
+		if err != nil {
+			return nil, err
+		}
+
+		kvs = append(kvs, kv)
+	}
 }
 
 func PartitionContent(content map[string]string, nPartitions int) map[string]string {
@@ -218,23 +257,19 @@ func doWriteFile(path string, content string) error {
 	return nil
 }
 
-// out/map/<task>/partitions/partiton-<partition_key> -> partition_key
-func GetPartitionKey(baseDirPath string) (int, error) {
-	// get the last part of the file path
-	parts := strings.Split(baseDirPath, "/")
-	if len(parts) == 0 || !strings.HasPrefix(parts[len(parts)-1], constants.MapTaskOutputPartitionFolderPrefix) {
-		return 0, fmt.Errorf("Invalid file path: %s", baseDirPath)
+func GetPartition(fName string) (int, error) {
+	if !strings.HasPrefix(fName, constants.MapTaskOutputFileNamePrefix+constants.HyphenSeparator) {
+		return 0, fmt.Errorf("Invalid file name: %s", fName)
 	}
 
-	dirName := parts[len(parts)-1]
-	segments := strings.Split(dirName, constants.HyphenSeparator)
-	if len(segments) != 2 {
-		return 0, fmt.Errorf("Invalid directory name: %s", dirName)
-	}
-
-	partitionKey, err := strconv.Atoi(segments[1])
+	partitionKeyStr := strings.TrimPrefix(fName, constants.MapTaskOutputFileNamePrefix+constants.HyphenSeparator)
+	partitionKey, err := strconv.Atoi(partitionKeyStr)
 	if err != nil {
-		return 0, fmt.Errorf("Error parsing partition key from directory name %s: %v", dirName, err)
+		return 0, fmt.Errorf("Error parsing partition from file name %s: %v", fName, err)
+	}
+
+	if partitionKey < 0 {
+		return 0, fmt.Errorf("Partition cannot be negative")
 	}
 
 	return partitionKey, nil

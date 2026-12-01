@@ -117,7 +117,7 @@ func Start(id int,
 		reducef:       reducef,
 	}
 
-	// single buffer
+	// channel to pipe errs
 	done := make(chan error, 1)
 	err := worker.ServeRpc()
 	if err != nil {
@@ -126,6 +126,7 @@ func Start(id int,
 	}
 
 	go func() {
+		// request task until completion
 		done <- worker.RequestTask()
 	}()
 
@@ -165,7 +166,7 @@ func (worker *Worker) doRequestTask() (task *models.MapReduceTask, jobStatus mod
 		}
 
 		if reply.MapReduceTask == nil {
-			fmt.Sprintf("Coordinator returned no task")
+			fmt.Printf("Coordinator returned no task")
 			return nil, status, nil
 		}
 

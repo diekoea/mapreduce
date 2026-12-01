@@ -32,11 +32,16 @@ func (t *MapReduceTask) TryDispatch(workerAddress string, utcNow time.Time) bool
 }
 
 func (c *MapReduceTask) Clone() *MapReduceTask {
+	ioParamsClone := make(map[int]FileIOParams, len(c.FileInputParams))
+	for k, v := range c.FileInputParams {
+		ioParamsClone[k] = v
+	}
+
 	return &MapReduceTask{
 		Id:              c.Id,
 		Type:            c.Type,
 		State:           c.State,
-		FileInputParams: c.FileInputParams,
+		FileInputParams: ioParamsClone,
 		NPartitions:     c.NPartitions,
 		WorkerAddress:   c.WorkerAddress,
 		CreatedAtUtc:    c.CreatedAtUtc,

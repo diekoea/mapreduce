@@ -206,6 +206,10 @@ func InitCoordinator(mrSpec *models.MapReduceSpec) (*Coordinator, error) {
 		ServerAddress: constants.CoordinatorAddress,
 	}
 
+	if !mrSpec.IsValid() {
+		return nil, fmt.Errorf("Invalid spec :(")
+	}
+
 	err := coordinator.doLoadInput(mrSpec.Input, mrSpec.NMachines)
 	if err != nil {
 		return nil, fmt.Errorf("Failed to load input: %v", err)

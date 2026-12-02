@@ -1,29 +1,28 @@
 #!/usr/bin/env bash
-# Build, start one coordinator + N workers, wait for the job, and optionally check the output.
-# Run from anywhere; paths are relative to this script (src/main).
+# Build, start one coordinator + M workers and waits for the job.
 #
-# Usage: ./mapreduce.sh [-m map machines] [-r reduce tasks] [-d input dir] [-p file regex] [-e file ext] [-a app]
+# Usage: ./mapreduce.sh [-m map machines] [-r reduce tasks] [-d input dir] [-g glob] [-e file ext] [-a app]
 # ./mapreduce.sh 5 machines, 5 reduces, ./data, wordcount
-# ./mapreduce.sh -m 6 -r 4 -d ./data -a wordcount
+# ./mapreduce.sh -m 6 -r 4 -d ./data -g "*.txt" -a wordcount
 set -euo pipefail
-cd "$(dirname "$0")"
+cd "$(dirname "$0")/main"
 
 NMACHINES=5
 NREDUCE=5
-DIR=./data
+DIR=../data
 PATTERN=*
 IN_EXT="txt"
 APP=wordcount
 
-while getopts "m:r:d:p:e:a:" opt; do
+while getopts "m:r:d:g:e:a:" opt; do
     case "$opt" in
     m) NMACHINES=$OPTARG ;;
     r) NREDUCE=$OPTARG ;;
     d) DIR=$OPTARG ;;
-    p) PATTERN=$OPTARG ;;
+    g) PATTERN=$OPTARG ;;
     e) IN_EXT=$OPTARG ;;
     a) APP=$OPTARG ;;
-    *) sed -n '5,7p' "$0"; exit 2 ;;
+    *) sed -n '4,6p' "$0"; exit 2 ;;
     esac
 done
 

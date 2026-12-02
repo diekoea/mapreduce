@@ -3,7 +3,9 @@ package main
 import (
 	"flag"
 	"mapreduce"
+	"mapreduce/common/constants"
 	"mapreduce/common/models"
+	"time"
 )
 
 func main() {
@@ -28,4 +30,7 @@ func main() {
 	}
 
 	mapreduce.MapReduce(&mrSpec)
+
+	// wait for all workers to finish before exiting
+	time.Sleep(constants.TenSeconds)
 }

@@ -44,8 +44,7 @@ func (worker *Worker) RequestTask() error {
 		if err != nil {
 			consecutiveFailures++
 			if consecutiveFailures >= constants.WorkerMaxConsecutiveFailures {
-				fmt.Printf("Gracefully shutting down worker %s after %d attempts", worker.ServerAddress, consecutiveFailures)
-				break
+				return fmt.Errorf("%s: coordinator unreachable after %d attempts", worker.ServerAddress, consecutiveFailures)
 			}
 
 			fmt.Printf("Error requesting task: %v\n", err)

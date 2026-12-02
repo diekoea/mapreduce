@@ -3,13 +3,13 @@
 #
 # Usage: ./mapreduce.sh [-m map machines] [-r reduce tasks] [-d input dir] [-g glob] [-e file ext] [-a app]
 # ./mapreduce.sh 5 machines, 5 reduces, ./data, wordcount
-# ./mapreduce.sh -m 6 -r 4 -d ./data -g "*.txt" -a wordcount
+# ./mapreduce.sh -m 6 -r 4 -d ./data -g "pg-*" -e "txt" -a wordcount
 set -euo pipefail
-cd "$(dirname "$0")/main"
+WORKING_DIR = "$(cd "$(dirname "$0")" && pwd)"
 
 NMACHINES=5
 NREDUCE=5
-DIR=../data
+DIR="$WORKING_DIR/data"
 PATTERN=*
 IN_EXT="txt"
 APP=wordcount
@@ -25,6 +25,9 @@ while getopts "m:r:d:g:e:a:" opt; do
     *) sed -n '4,6p' "$0"; exit 2 ;;
     esac
 done
+
+DIR="$(cd "$DIR" && pwd)"
+cd "$WORKING_DIR/main"
 
 # Windows (Git Bash) needs .exe on the built binaries
 EXT=""

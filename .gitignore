@@ -1,1 +1,7 @@
 .DS_Store
+
+src/main/bin
+src/main/logs/
+src/main/coordinator/
+src/main/workers/
+src/main/*.sock
